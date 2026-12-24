@@ -314,7 +314,10 @@ namespace Tepi
             var semi = Ink.Semi(13.5f);
             p.Text(s.Project, semi, p.T.Text, 60, cy - 10, 220, StringAlignment.Near);
             float px = 60 + Math.Min(220, p.Measure(s.Project, semi)) + 8;
-            p.Text(AgentTag(s), Ink.Small(11f), p.T.Sub, px, cy - 9.5f, 160, StringAlignment.Near);
+            string tag = AgentTag(s);
+            var agentLogo = AppLogos.ForAgent(tag);
+            if (agentLogo != null) { p.Image(agentLogo, new RectangleF(px, cy - 18.5f, 18, 18), 4.5f); px += 22; }
+            p.Text(tag, Ink.Small(11f), p.T.Sub, px, cy - 9.5f, 160, StringAlignment.Near);
             // Hover offers prompt box for live sessions
             string sendId = "send" + s.Id;
             bool canSend = s.State != AgentState.Ended && s.Window != IntPtr.Zero;

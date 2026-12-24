@@ -100,8 +100,9 @@ namespace Tepi
                 canvas = surface.Wrap();
                 g = Graphics.FromImage(canvas);
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.CompositingQuality = CompositingQuality.HighQuality;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 p.G = g;
             }
@@ -153,10 +154,9 @@ namespace Tepi
             {
                 ReadMark();
                 slots.Clear();
-                if (Replacing)
+                if (!isle.TopBarOn)
                 {
                     slots.Add(new Slot { Id = "start" });
-                    if (S.GetBool("dockbar.search", true)) slots.Add(new Slot { Id = "search" });
                     if (S.GetBool("dockbar.taskview", false)) slots.Add(new Slot { Id = "taskview" });
                     if (apps.Count > 0) slots.Add(new Slot { Id = "sep", Sep = true });
                 }

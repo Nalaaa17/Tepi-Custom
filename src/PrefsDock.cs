@@ -43,6 +43,21 @@ namespace Tepi
                 });
                 hidePick.Enabled = on;
                 add(Row(Lang.T("Sembunyikan dock"), Lang.T("Muncul lagi saat kursor menyentuh tepi bawah"), hidePick));
+                var screens = System.Windows.Forms.Screen.AllScreens;
+                bool hasAll = screens.Length > 1;
+                var monLabels = new string[screens.Length + (hasAll ? 1 : 0)];
+                string dockMon = settings.Get("dockbar.monitor", settings.Get("monitor", ""));
+                int monAt = 0;
+                for (int i = 0; i < screens.Length; i++)
+                {
+                    monLabels[i] = Lang.F("Layar {0}", i + 1) + (screens[i].Primary ? " · " + Lang.T("utama") : "");
+                    if (dockMon == "all") monAt = screens.Length;
+                    else if (dockMon.Length > 0 ? screens[i].DeviceName == dockMon : screens[i].Primary) monAt = i;
+                }
+                if (hasAll) monLabels[screens.Length] = Lang.T("Semua Monitor");
+                var monPick = Popup(monLabels, monAt, i => island.UseDockMonitor(hasAll && i == screens.Length ? "all" : (screens[i].Primary ? "" : screens[i].DeviceName)));
+                monPick.Enabled = on && screens.Length > 1;
+                add(Row(Lang.T("Monitor"), hasAll ? Lang.T("Pilih satu layar atau tampilkan dock di semua monitor sekaligus") : null, monPick));
                 cap(Lang.T("Isi Dock"));
                 add(SubRow("dock-items"));
                 add(SubRow("dock-widgets"));

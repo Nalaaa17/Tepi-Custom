@@ -30,14 +30,14 @@ namespace Tepi
     // Small parts redrawn alone between full frames
     partial class Island
     {
-        // Motion at 30 fps; times each second
-        const float LiveFps = 30, TickFps = 1;
+        // Motion at 60 fps; times each second
+        const float LiveFps = 60, TickFps = 1;
         // Loading rings: brief, every refresh
         const float SpinFps = 60;
-        // Rings that may turn for hours
-        const float CalmFps = 30;
-        // Bars at 24 fps, one FFT each
-        const float BarsLiveFps = 24;
+        // Rings that may turn smoothly
+        const float CalmFps = 60;
+        // Bars at 60 fps for silky smooth visualizer motion
+        const float BarsLiveFps = 60;
         readonly List<LiveSlot> slots = new List<LiveSlot>();
         int slotCount, liveInline, framePxW, framePxH;
         // Steady frames record; partial frames replay

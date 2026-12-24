@@ -211,17 +211,20 @@ namespace Tepi
                 else
                     add(Row(Lang.T("Tinggi"), Lang.T("Dari tepi atas layar"), Slider(0, 100, 2, (int)Math.Round(island.placeY * 100), v => v + "%", v => island.SetPlaceValue("place.y", v))));
                 var screens = Screen.AllScreens;
-                var labels = new string[screens.Length];
+                bool hasAll = screens.Length > 1;
+                var labels = new string[screens.Length + (hasAll ? 1 : 0)];
                 string chosen = settings.Get("monitor", "");
                 int screenAt = 0;
                 for (int i = 0; i < screens.Length; i++)
                 {
                     labels[i] = Lang.F("Layar {0}", i + 1) + (screens[i].Primary ? " · " + Lang.T("utama") : "");
-                    if (chosen.Length > 0 ? screens[i].DeviceName == chosen : screens[i].Primary) screenAt = i;
+                    if (chosen == "all") screenAt = screens.Length;
+                    else if (chosen.Length > 0 ? screens[i].DeviceName == chosen : screens[i].Primary) screenAt = i;
                 }
-                var mon = Popup(labels, screenAt, i => island.UseMonitor(screens[i].Primary ? "" : screens[i].DeviceName));
+                if (hasAll) labels[screens.Length] = Lang.T("Semua Monitor");
+                var mon = Popup(labels, screenAt, i => island.UseMonitor(hasAll && i == screens.Length ? "all" : (screens[i].Primary ? "" : screens[i].DeviceName)));
                 mon.Enabled = screens.Length > 1;
-                add(Row(Lang.T("Monitor"), null, mon));
+                add(Row(Lang.T("Monitor"), hasAll ? Lang.T("Pilih satu layar atau tampilkan di semua monitor sekaligus") : null, mon));
 
                 cap(Lang.T("Membuka panel"));
                 string mode = settings.Get("mini", "auto");
@@ -417,6 +420,9 @@ namespace Tepi
                 // Message options only while messages show
                 if (notifOn || listing)
                 {
+                    var all = Switch("notif.all", true, on => { island.SetFlag("notif.all", on); island.ApplyNotifLists(); });
+                    all.Enabled = notifOn;
+                    add(Row(Lang.T("Tangkap semua notifikasi Windows"), all.Enabled ? Lang.T("Termasuk Zen Browser dan aplikasi non-chat lainnya") : Lang.T("Ikut notifikasi pesan"), all));
                     var body = Switch("notif.content", true, null);
                     body.Enabled = notifOn;
                     add(Row(Lang.T("Tampilkan isi pesan"), body.Enabled ? null : Lang.T("Ikut notifikasi pesan"), body));
@@ -435,7 +441,7 @@ namespace Tepi
                 add(Row(Lang.T("Senyap ikut Windows"), Lang.T("Ikut menyala saat Jangan ganggu Windows aktif"), Switch("dnd.follow", false, null)));
                 if (!notifOn && !listing) return;
                 cap(Lang.T("Notifikasi ganda"));
-                bool tepiBanner = settings.Get("notif.banner", "auto") == "tepi";
+                bool tepiBanner = settings.Get("notif.banner", "tepi") == "tepi";
                 add(Row(Lang.T("Banner pesan"), tepiBanner ? Lang.T("Tepi selalu muncul; banner Windows perlu dimatikan") : Lang.T("Tepi muncul hanya bila banner Windows aplikasinya mati"),
                     Seg(new[] { Lang.T("Otomatis"), "Tepi" }, tepiBanner ? 1 : 0, i => { settings.Set("notif.banner", i == 1 ? "tepi" : "auto"); settings.Save(); Relayout(); })));
                 // Tepi first: banners off, or back

@@ -312,9 +312,106 @@ namespace Tepi
             if (album) DrawAlbumLayout(w, h, now, (1 - k) * 10 * Moves);
             else DrawLyricsLayout(w, h, now, (1 - k) * 10 * Moves);
             p.Alpha = alpha;
+            DrawMultiAudioBar(w, h);
             double pp = Prof.T();
             DrawProgressRow(w, h, now);
             Prof.Add("progress", pp);
+        }
+
+        // Active WASAPI apps not already represented by an SMTC session (e.g. WhatsApp Desktop VN)
+        System.Collections.Generic.List<AppVolume> NonSmtcAudio()
+        {
+            var extra = new System.Collections.Generic.List<AppVolume>();
+            for (int i = 0; i < apps.Count; i++)
+            {
+                var a = apps[i];
+                if (!a.Playing && !a.Muted) continue;
+                string low = (a.Name ?? "").Trim().ToLowerInvariant();
+                if (low.Length == 0) continue;
+                bool covered = false;
+                for (int j = 0; j < mediaInfo.Sources.Length; j++)
+                {
+                    string sn = (mediaInfo.Sources[j].Length > 1 ? mediaInfo.Sources[j][1] : "").Trim().ToLowerInvariant();
+                    if (sn.Length > 0 && string.Equals(low, sn, StringComparison.OrdinalIgnoreCase)) { covered = true; break; }
+                    if (sn.Length >= 4 && low.Contains(sn) && !low.Contains("whatsapp") && !low.Contains("telegram")) { covered = true; break; }
+                }
+                if (!covered) extra.Add(a);
+            }
+            return extra;
+        }
+
+        bool MultiAudioVisible()
+        {
+            if (!mediaInfo.Present) return false;
+            return mediaInfo.Sources.Length + NonSmtcAudio().Count > 1;
+        }
+
+        // Latest WhatsApp sender name from captured notifications (if any), for VN chip context
+        string LatestWhatsAppSender()
+        {
+            for (int i = 0; i < notifs.Count; i++)
+            {
+                var n = notifs[i];
+                string low = ((n.AppId ?? "") + " " + (n.AppName ?? "")).ToLowerInvariant();
+                if (low.Contains("whatsapp") && n.Title.Length > 0) return n.Title;
+            }
+            return "";
+        }
+
+        void DrawMultiAudioBar(float w, float h)
+        {
+            var extra = NonSmtcAudio();
+            int total = mediaInfo.Sources.Length + extra.Count;
+            if (total <= 1) return;
+            float x = PageText + 4, right = w - (PageText + 4), y = h - 88, ch = 26, gap = 6;
+            for (int i = 0; i < mediaInfo.Sources.Length; i++)
+            {
+                var src = mediaInfo.Sources[i];
+                string id = src.Length > 0 ? src[0] : "";
+                string label = src.Length > 1 && src[1].Length > 0 ? src[1] : "Media";
+                bool playing = src.Length > 2 && src[2] == "1";
+                bool active = id == mediaInfo.AppId;
+                var logo = AppLogos.Get(id, label);
+                float lx = logo != null ? 18f : 0f;
+                float tw = p.Measure(label, Ink.Small(11.5f));
+                float cw = Math.Min(170, tw + 36 + lx);
+                if (x + cw > right) break;
+                var chip = new RectangleF(x, y, cw, ch);
+                p.FillRound(chip, ch / 2, active ? Ink.A(p.T.Accent, 0.22f) : p.T.Fill);
+                if (active) p.StrokeRound(chip, ch / 2, Ink.A(p.T.Accent, 0.45f), 1f);
+                string pickId = "srcPick" + i, playId = "srcPlay" + i;
+                AddHit(new RectangleF(x, y, cw - 24, ch), pickId, delegate { media.Prefer(id); Kick(); });
+                AddHit(new RectangleF(chip.Right - 24, y, 24, ch), playId, delegate { media.TogglePlayFor(id); Kick(); });
+                if (logo != null) p.Image(logo, new RectangleF(x + 7, y + (ch - 14) / 2, 14, 14), 3.5f);
+                p.Text(label, Ink.Small(11.5f), active ? p.T.AccentText : p.T.Text, x + 10 + lx, y + ch / 2, cw - 34 - lx, StringAlignment.Near);
+                if (playing) p.Pause(chip.Right - 13, y + ch / 2, 8f, active ? p.T.AccentText : p.T.Sub);
+                else p.Play(chip.Right - 13, y + ch / 2, 8f, active ? p.T.AccentText : p.T.Sub);
+                x += cw + gap;
+            }
+            for (int i = 0; i < extra.Count; i++)
+            {
+                var a = extra[i];
+                string low = (a.Name ?? "").ToLowerInvariant();
+                string label = a.Name;
+                if (low.Contains("whatsapp"))
+                {
+                    string sender = LatestWhatsAppSender();
+                    label = sender.Length > 0 ? "WA · " + sender : "WhatsApp";
+                }
+                var logo = AppLogos.Get(a.Name, a.Name);
+                float lx = logo != null ? 18f : 0f;
+                float tw = p.Measure(label, Ink.Small(11.5f));
+                float cw = Math.Min(195, tw + 38 + lx);
+                if (x + cw > right) break;
+                var chip = new RectangleF(x, y, cw, ch);
+                p.FillRound(chip, ch / 2, a.Muted ? p.T.Fill : Ink.A(p.T.Text, 0.08f));
+                string muteId = "vnMute" + i;
+                AddHit(chip, muteId, delegate { a.Muted = !a.Muted; volume.SetApp(a.Name, a.Level, a.Muted); Kick(); });
+                if (logo != null) p.Image(logo, new RectangleF(x + 7, y + (ch - 14) / 2, 14, 14), 3.5f);
+                p.Text(label, Ink.Small(11.5f), a.Muted ? p.T.Sub : p.T.Text, x + 10 + lx, y + ch / 2, cw - 36 - lx, StringAlignment.Near);
+                p.Icon(a.Muted ? Ink.IcoMute : Ink.IcoVol3, 12f, a.Muted ? p.T.Negative : p.T.Sub, chip.Right - 13, y + ch / 2);
+                x += cw + gap;
+            }
         }
 
         // Scrub: bar follows pointer, seek on release
@@ -323,7 +420,7 @@ namespace Tepi
 
         void DrawProgressRow(float w, float h, DateTime now)
         {
-            float x0 = PageText, x1 = w - PageText, y = h - 44;
+            float x0 = PageText + 4, x1 = w - (PageText + 4), y = h - 44;
             bool live = mediaInfo.CanSeek && mediaInfo.DurationMs > 0;
             if (live)
                 AddHit(new RectangleF(x0, y - 8, x1 - x0, 20), "seek", null, f => { scrubbing = true; scrubFrac = f; },
@@ -382,18 +479,20 @@ namespace Tepi
         {
             var st = g.Save();
             g.TranslateTransform(0, dy);
-            var cover = new RectangleF(PageText, 64, 120, 120);
-            DrawCoverShadow(cover, 16);
-            DrawCover(cover, 16);
+            float pad = PageText + 4;
+            var cover = new RectangleF(pad, 74, 136, 136);
+            DrawCoverShadow(cover, 18);
+            DrawCover(cover, 18);
             AddHit(cover, "cover", OpenPlayer, null, PlayerMenu);
-            DrawTransport(cover.X + cover.Width / 2, 214, false);
-            float tx = 164, tw = w - tx - 26;
-            FitText(mediaInfo.Title, 18f, 14f, p.T.Text, tx, 78, tw - 84);
-            p.Text(mediaInfo.Artist, Ink.Text(13f), p.T.Sub, tx, 101, tw, StringAlignment.Near);
-            DrawLyricWinButton(w - PageText - 31 - 22, 78);
-            DrawBars(w - PageText, 78, 6, 18, 3f, 2.6f);
+            DrawTransport(cover.X + cover.Width / 2, 240, false);
+            float tx = cover.Right + 24, tw = w - tx - pad;
+            FitText(mediaInfo.Title, 18f, 14f, p.T.Text, tx, 88, tw - 84);
+            p.Text(mediaInfo.Artist, Ink.Text(13f), p.T.Sub, tx, 114, tw, StringAlignment.Near);
+            DrawLyricWinButton(w - pad - 31 - 22, 88);
+            DrawBars(w - pad, 88, 6, 18, 3f, 2.6f);
             double pt = Prof.T();
-            var lyricBox = new RectangleF(tx, 118, tw, h - 118 - 60);
+            float bottomPad = MultiAudioVisible() ? 106f : 60f;
+            var lyricBox = new RectangleF(tx, 136, tw, Math.Max(40f, h - 136 - bottomPad));
             Mark("lyrics", RectangleF.Inflate(lyricBox, 12, 6), 14);
             if (LyricWinShown) DrawLyricsAway(lyricBox);
             else DrawTeleprompter(lyricBox, now);
@@ -405,27 +504,28 @@ namespace Tepi
         {
             var st = g.Save();
             g.TranslateTransform(0, dy);
-            var cover = new RectangleF(28, 66, 136, 136);
-            float r = 64, dcx = cover.X + cover.Width / 2 + 10 + vinylOut.Value * 52, dcy = cover.Y + cover.Height / 2;
+            float pad = PageText + 4;
+            var cover = new RectangleF(pad, 74, 164, 164);
+            float r = 76, dcx = cover.X + cover.Width / 2 + 10 + vinylOut.Value * 54, dcy = cover.Y + cover.Height / 2;
             double pv = Prof.T();
             DrawVinyl(dcx, dcy, r, vinylAngle, cover);
             Prof.Add("vinyl", pv);
             double pc = Prof.T();
-            DrawCoverShadow(cover, 14);
-            DrawCover(cover, 14);
+            DrawCoverShadow(cover, 18);
+            DrawCover(cover, 18);
             AddHit(cover, "cover", OpenPlayer, null, PlayerMenu);
             Prof.Add("cover", pc);
-            float tx = 252, tw = w - tx - PageText;
+            float tx = cover.Right + 80, tw = w - tx - pad;
             double pt = Prof.T();
-            FitText(mediaInfo.Title, 22f, 15f, p.T.Text, tx, 92, tw - 42);
-            p.Text(mediaInfo.Artist, Ink.Text(13.5f), p.T.Sub, tx, 118, tw, StringAlignment.Near);
-            DrawLyricWinButton(tx + tw - Ink.IconHalf(Ink.IcoOpen, 32 * 0.38f), 92);
+            FitText(mediaInfo.Title, 22f, 15f, p.T.Text, tx, 98, tw - 42);
+            p.Text(mediaInfo.Artist, Ink.Text(13.5f), p.T.Sub, tx, 126, tw, StringAlignment.Near);
+            DrawLyricWinButton(tx + tw - Ink.IconHalf(Ink.IcoOpen, 32 * 0.38f), 98);
             Prof.Add("titles", pt);
             double pb = Prof.T();
-            DrawWideBars(tx, 182, tw, 42);
+            DrawWideBars(tx, 198, tw, 44);
             Prof.Add("bars", pb);
             double pr = Prof.T();
-            DrawTransport(tx + tw / 2, 236, true);
+            DrawTransport(tx + tw / 2, MultiAudioVisible() ? 244 : 254, true, Math.Min(58f, Math.Max(42f, tw * 0.28f)));
             Prof.Add("transport", pr);
             g.Restore(st);
         }
@@ -447,9 +547,9 @@ namespace Tepi
         }
 
         // Transport; album card gets solid play
-        void DrawTransport(float cx, float cy, bool bold)
+        void DrawTransport(float cx, float cy, bool bold, float boldGap = 58f)
         {
-            float gap = bold ? 58 : 40;
+            float gap = bold ? boldGap : 40;
             DrawControl(new RectangleF(cx - gap - 17, cy - 17, 34, 34), "prev", delegate { media.Previous(); }, (r, c) => p.Skip(r.X + 17, r.Y + 17, 12, c, false));
             DrawControl(new RectangleF(cx + gap - 17, cy - 17, 34, 34), "next", delegate { media.Next(); }, (r, c) => p.Skip(r.X + 17, r.Y + 17, 12, c, true));
             DrawModes(cx, cy + (bold ? 46 : 40), gap);
@@ -548,7 +648,7 @@ namespace Tepi
             LiveRect(new RectangleF(cx - lr, cy - lr, lr * 2, lr * 2), mediaInfo.Playing ? (PowerLow ? LiveFps / 2 : LiveFps) : 0, t =>
             {
                 PaintLabel(cx, cy, lr, vinylAngle, mode);
-                if (!cover.IsEmpty && inSlot) { DrawCoverShadow(cover, 14); DrawCover(cover, 14); }
+                if (!cover.IsEmpty && inSlot) { DrawCoverShadow(cover, 18); DrawCover(cover, 18); }
             });
             g.InterpolationMode = mode;
         }
@@ -612,7 +712,7 @@ namespace Tepi
         }
 
         // Prebake every cover size off-thread
-        static readonly float[][] CoverSizes = { new[] { 24f, 6 }, new[] { 22f, 6 }, new[] { 52f, 13 }, new[] { 40f, 10 }, new[] { 120f, 16 }, new[] { 136f, 14 } };
+        static readonly float[][] CoverSizes = { new[] { 24f, 6 }, new[] { 22f, 6 }, new[] { 26f, 7 }, new[] { 52f, 13 }, new[] { 64f, 14 }, new[] { 40f, 10 }, new[] { 136f, 18 }, new[] { 164f, 18 } };
 
         void PrewarmArt()
         {
@@ -620,7 +720,7 @@ namespace Tepi
             if (src == null) return;
             var copy = (Bitmap)src.Clone();
             float s = scale;
-            int[] labelPx = { (int)Math.Ceiling(64 * 0.36f * 2 * s) };
+            int[] labelPx = { (int)Math.Ceiling(76 * 0.36f * 2 * s) };
             var keys = new int[CoverSizes.Length];
             for (int i = 0; i < keys.Length; i++) keys[i] = CoverKey(CoverSizes[i][0], CoverSizes[i][1]);
             System.Threading.ThreadPool.QueueUserWorkItem(delegate

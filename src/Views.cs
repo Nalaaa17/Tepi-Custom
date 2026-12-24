@@ -18,7 +18,7 @@ namespace Tepi
             switch (v)
             {
                 case View.Idle: return new SizeF(IdleWidth(), 34);
-                case View.Media: return new SizeF(MediaWidth(), 38);
+                case View.Media: return new SizeF(MediaWidth(), 36);
                 case View.Lyric: return new SizeF(LyricWidth(), 38);
                 case View.Track: return new SizeF(384, 80);
                 case View.Agent: return new SizeF(AgentWidth(), 38);
@@ -316,8 +316,7 @@ namespace Tepi
 
         float MediaWidth()
         {
-            float t = p.G == null ? 0 : p.Measure(MediaLine(), Ink.Semi(12.5f));
-            return Clamp(t + 112, 236, 400);
+            return 118f;
         }
 
         string MediaLine()
@@ -340,6 +339,8 @@ namespace Tepi
             {
                 bg.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 bg.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                bg.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
+                bg.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
                 bg.ScaleTransform(scale, scale);
                 using (var bp = new Painter { G = bg }) bp.Image(src, new RectangleF(0, 0, size, size), radius);
             }
@@ -366,7 +367,7 @@ namespace Tepi
                     coverCache[key] = baked;
                 }
                 var mode = g.InterpolationMode;
-                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 var dst = new RectangleF(r.X, r.Y, baked.Width / scale, baked.Height / scale);
                 if (p.Alpha >= 0.99f) g.DrawImage(baked, dst);
                 else
@@ -413,15 +414,14 @@ namespace Tepi
             if (thickness >= 3) DrawKnob(x0 + (x1 - x0) * Ease.Clamp01(f), y + thickness / 2, x0, x1);
         }
 
-        // Art left, waveform right, text between
+        // Compact mini-player: cover art left, waveform right (Dynamic Island style)
         void DrawMedia(float w, float h, DateTime now)
         {
-            float cy = h / 2, cap = Math.Min(19, h / 2);
+            float cy = h / 2, cap = h / 2;
             DrawCover(new RectangleF(cap - 12, cy - 12, 24, 24), 6);
             // Trailing slot: waveform, play/pause under the pointer
             float slotX = w - cap;
             AddHit(new RectangleF(w - 2 * cap - 4, 0, 2 * cap + 4, h), "mediaPlay", MediaPlayAct());
-            // Bars hand over to play/pause
             float mk = HoverK("mediaPlay"), a0 = p.Alpha;
             if (mk < 1) { p.Alpha = a0 * (1 - mk); DrawBars(slotX + 12, cy, 5, 16, 3f, 2.4f); }
             if (mk > 0)
@@ -433,17 +433,6 @@ namespace Tepi
                 Unsquish(slot, s);
             }
             p.Alpha = a0;
-            // Title primary, artist secondary, centred between
-            float left = 2 * cap - 0.5f, avail = w - 2 * left;
-            string title = mediaInfo.Title, tail = MediaTail();
-            Font tf = Ink.Headline, af = Ink.Text(14.5f);
-            if (p.Measure(title, tf) + p.Measure(tail, af) > avail) { tf = Ink.Semi(13.5f); af = Ink.Text(13.5f); }
-            float tw = p.Measure(title, tf), aw = p.Measure(tail, af);
-            float lean = Ink.BearRight(tail.Length > 0 ? tail : title, tail.Length > 0 ? af : tf) - Ink.BearLeft(title, tf);
-            float x = left + Math.Max(0, (avail - tw - aw + lean) / 2);
-            p.Text(title, tf, p.T.Text, x, cy, Math.Min(tw + 2, avail), StringAlignment.Near);
-            if (tw < avail - 24) p.Text(tail, af, p.T.Sub, x + tw, cy, left + avail - x - tw, StringAlignment.Near);
-            Hairline(w, h, cap);
         }
 
         // Progress hairline, inset along the bottom
@@ -732,9 +721,13 @@ namespace Tepi
             if (s.Failed) p.Cross(cx, cy, 13, p.T.Bg);
             else p.Check(cx, cy, 14, p.T.Bg, Ease.OutCubic(k - 0.15f));
             string title = (s.Failed ? Lang.T("Berhenti, ada galat · ") : Lang.T("Selesai · ")) + s.Project;
-            string tail = AgentKind(s) + (s.TurnStartedUtc > DateTime.MinValue ? " · " + Duration(s.LastUtc - s.TurnStartedUtc) : "");
+            string kind = AgentKind(s);
+            var agentLogo = AppLogos.ForAgent(kind);
+            string tail = kind + (s.TurnStartedUtc > DateTime.MinValue ? " · " + Duration(s.LastUtc - s.TurnStartedUtc) : "");
             float tw = p.Measure(tail, Ink.Small(11.5f));
-            p.Text(title, Ink.Semi(13.5f), p.T.Text, tx, cy - 10, w - tx - CardEnd - tw - 10, StringAlignment.Near);
+            float logoPad = agentLogo != null ? 22f : 0f;
+            p.Text(title, Ink.Semi(13.5f), p.T.Text, tx, cy - 10, w - tx - CardEnd - tw - logoPad - 10, StringAlignment.Near);
+            if (agentLogo != null) p.Image(agentLogo, new RectangleF(w - CardEnd - tw - 22, cy - 19, 18, 18), 4.5f);
             TextEnd(tail, Ink.Small(11.5f), p.T.Sub, w - CardEnd, cy - 10, 2000);
             string recap = TurnRecap(s);
             string body = s.LastMessage.Length > 0 ? s.LastMessage : Lang.T("Menunggu balasanmu");
@@ -793,7 +786,7 @@ namespace Tepi
             }
             if (item.Logo != null)
             {
-                var inner = RectangleF.Inflate(r, -r.Width * 0.18f, -r.Height * 0.18f);
+                var inner = RectangleF.Inflate(r, -r.Width * 0.06f, -r.Height * 0.06f);
                 p.Image(AppTint.On ? item.Logo : NotifSource.Drained(item.Logo), inner, inner.Width * 0.24f);
                 return;
             }
@@ -832,12 +825,12 @@ namespace Tepi
                     g.DrawEllipse(p.P(Ink.A(ring.IsEmpty ? p.T.Text : ring, 0.55f * (1 - ph)), 2f), CardEnd - 10 * ph, cy - 20 - 10 * ph, 40 + 20 * ph, 40 + 20 * ph);
                 }
             }
-            DrawAppBadge(item, new RectangleF(CardEnd, cy - 20, 40, 40));
+            DrawAppBadge(item, new RectangleF(CardEnd - 2, cy - 23, 46, 46));
             string meta = call ? Lang.T("Panggilan") + " · " + item.AppName : notifBurst > 1 ? notifBurst + Lang.T(" pesan · ") + item.AppName : item.AppName;
             if (vip) meta = Lang.T("Prioritas") + " · " + meta;
             float mw = Math.Min(130, p.Measure(meta, Ink.Small(11f)));
             var ink = BrandInk(item);
-            const float tx = CardEnd + 52;
+            const float tx = CardEnd + 56;
             TextEnd(meta, Ink.Small(11f), ink.IsEmpty || AppTint.Mode == "lembut" ? p.T.Sub : AppTint.Readable(ink, p.T.Bg, 4.5), w - CardEnd, cy - 10, 2000);
             p.Text(NotifTitle(item), Ink.Semi(13.5f), p.T.Text, tx, cy - 10, w - tx - CardEnd - 10 - mw, StringAlignment.Near);
             p.Text(NotifBody(item), Ink.Text(12.5f), p.T.Sub, tx, cy + 10, w - tx - CardEnd, StringAlignment.Near);

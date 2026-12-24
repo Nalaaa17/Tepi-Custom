@@ -41,6 +41,19 @@ namespace Tepi
             return s == "s" ? 34 : s == "l" ? 50 : 42;
         }
 
+        void UseDockMonitor(string device)
+        {
+            settings.Set("dockbar.monitor", device);
+            settings.Save();
+            if (dockWin != null)
+            {
+                dockWin.GiveFocus();
+                dockWin.Shutdown();
+                dockWin = null;
+            }
+            ApplyDock();
+        }
+
         void ApplyDock()
         {
             MigrateMagMode();
@@ -48,7 +61,13 @@ namespace Tepi
             {
                 ImportTaskbarPins(false);
                 WatchPins(true);
-                dockWin = new DockWindow(this);
+                var chosen = DockPrimaryScreen();
+                if (chosen != null)
+                {
+                    IntPtr mh = Native.MonitorFromPoint(new Native.POINT(chosen.Bounds.Left + chosen.Bounds.Width / 2, chosen.Bounds.Top + chosen.Bounds.Height / 2), 2);
+                    dockWin = new DockWindow(this, mh, chosen.Bounds);
+                }
+                else dockWin = new DockWindow(this);
                 dockWin.Show();
                 WarmCards();
             }
@@ -60,6 +79,7 @@ namespace Tepi
                 dockWin = null;
             }
             else if (dockWin != null) dockWin.Changed();
+            RefreshDockMirrors();
             ApplyTopBar();
             ApplyDesktops();
             ApplyIslandOn();
@@ -69,6 +89,7 @@ namespace Tepi
         void NudgeDock()
         {
             if (dockWin != null) dockWin.Nudge();
+            foreach (var dm in dockMirrors) if (!dm.IsDisposed) dm.Nudge();
         }
 
         // Dock click opens the island on a tab; closes if never visited
@@ -101,6 +122,7 @@ namespace Tepi
             settings.Set("dockbar.pins", string.Join("|", pins.ToArray()));
             settings.Save();
             if (dockWin != null) dockWin.Refresh(false);
+            foreach (var dm in dockMirrors) if (!dm.IsDisposed) dm.Refresh(false);
         }
 
         // First run takes the Windows taskbar's pins, in its order

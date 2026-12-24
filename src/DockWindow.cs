@@ -18,6 +18,11 @@ namespace Tepi
         sealed partial class DockWindow : Form, IAlwaysUsable
         {
             readonly Island isle;
+            readonly IntPtr ownMon;
+            readonly Rectangle ownBounds;
+            readonly bool isExtra;
+            IntPtr TargetMon { get { return ownMon != IntPtr.Zero ? ownMon : isle.monitorHandle; } }
+            Rectangle TargetBounds { get { return ownMon != IntPtr.Zero ? ownBounds : isle.monitorPx; } }
             readonly Painter p = new Painter();
             readonly AppWatch watch = new AppWatch();
             List<DockApp> apps = new List<DockApp>();
@@ -64,8 +69,10 @@ namespace Tepi
             // Pilot runs: no taskbar or tray changes, drawn off screen
             public static readonly bool Dry = Environment.GetEnvironmentVariable("TEPI_DOCK_DRY") == "1";
 
-            // Stands in for the Windows taskbar
-            bool Replacing { get { return S.GetBool("dockbar.replace", false); } }
+            // Unified visual dock model on both primary and secondary monitors (clean dock layout).
+            // Taskbar hiding stays independent via HidesTaskbar so users keep the clean secondary-style dock everywhere.
+            bool Replacing { get { return false; } }
+            bool HidesTaskbar { get { return !isExtra && S.GetBool("dockbar.replace", false); } }
             bool Full { get { return S.Get("dockbar.style", "float") == "full"; } }
 
             string HideMode
@@ -79,9 +86,12 @@ namespace Tepi
                 }
             }
 
-            public DockWindow(Island isle)
+            public DockWindow(Island isle, IntPtr monHandle = default(IntPtr), Rectangle monBounds = default(Rectangle))
             {
                 this.isle = isle;
+                ownMon = monHandle;
+                ownBounds = monBounds;
+                isExtra = monHandle != IntPtr.Zero;
                 bed = new GlassBed(this);
                 FormBorderStyle = FormBorderStyle.None;
                 ShowInTaskbar = false;
@@ -194,12 +204,12 @@ namespace Tepi
             void ExplorerBack()
             {
                 if (closing) return;
-                if (Replacing) Taskbar.Hide(S, isle.monitorHandle);
+                if (HidesTaskbar) Taskbar.Hide(S, isle.DockAllMonitorsOn ? IntPtr.Zero : TargetMon);
                 if (tray != null) tray.Resync();
                 Changed();
             }
 
-            bool Reserving { get { return HideMode == "never" && (Replacing || S.GetBool("dockbar.reserve", true)); } }
+            bool Reserving { get { return !isExtra && HideMode == "never" && (HidesTaskbar || S.GetBool("dockbar.reserve", true)); } }
 
             public bool Glass { get { return isle.GlassOn; } }
 
@@ -218,16 +228,19 @@ namespace Tepi
             {
                 if (!IsHandleCreated || closing) return;
                 scale = isle.scale;
-                mon = isle.monitorPx;
+                mon = TargetBounds;
                 CaptureGuard.Exclude(Handle, isle.HideFromCapture);
                 // Taskbar first: it changes the strip the dock gets
-                if (Replacing && !Dry) Taskbar.Hide(S, isle.monitorHandle);
-                else if (!Dry) Taskbar.Restore(S);
+                if (!isExtra)
+                {
+                    if (HidesTaskbar && !Dry) Taskbar.Hide(S, isle.DockAllMonitorsOn ? IntPtr.Zero : TargetMon);
+                    else if (!Dry) Taskbar.Restore(S);
+                }
                 bool moved = ReadTaskbar();
                 Reserve(Reserving && !Dry);
-                if (Replacing && !Dry && S.GetBool("dockbar.tray", true)) StartTray();
+                if (!isExtra && HidesTaskbar && !Dry && S.GetBool("dockbar.tray", true)) StartTray();
                 else StopTray();
-                if (Replacing && !Dry && S.GetBool("dockbar.winkey", true)) StartKeys();
+                if (!isExtra && HidesTaskbar && !Dry && S.GetBool("dockbar.winkey", true)) StartKeys();
                 else StopKeys();
                 foreach (var a in apps) TuneApp(a);
                 // motion.feel may have changed
@@ -251,7 +264,7 @@ namespace Tepi
                 {
                     if (registered) { Native.SHAppBarMessage(1, ref abd); registered = false; }
                     var mi = new Native.MONITORINFO { cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)) };
-                    Native.GetMonitorInfo(isle.monitorHandle, ref mi);
+                    Native.GetMonitorInfo(TargetMon, ref mi);
                     var work = Rectangle.FromLTRB(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom);
                     // Auto-hide sits on the monitor edge, over everything
                     var edge = Beside(HideMode == "never" ? work : mon);
@@ -585,8 +598,8 @@ namespace Tepi
             {
                 if (closing) return;
                 tickN++;
-                // Land just after each second turns
-                tick.Interval = Math.Max(200, 1000 - DateTime.Now.Millisecond + 20);
+                // Poll faster while auto-hidden so edge hover always reveals promptly even on multi-monitor
+                tick.Interval = (HideMode != "never" && !wantShown) ? 120 : Math.Max(200, 1000 - DateTime.Now.Millisecond + 20);
                 // Fullscreen or locked: out of the way
                 bool want = !isle.fullscreen && !isle.dormant;
                 if (want != shown)
@@ -601,7 +614,8 @@ namespace Tepi
                 KeepOnTop();
                 NoteTick();
                 if (HideMode == "auto" && StayOnDesktop && !wantShown && DesktopFront()) Reveal(true);
-                if (Replacing && !Dry && Taskbar.Showing()) Taskbar.Rehide();
+                if (HideMode != "never" && !wantShown && CursorAtDockEdge()) Reveal(true);
+                if (HidesTaskbar && !Dry && Taskbar.Showing()) Taskbar.Rehide();
                 if (tickN % 3 == 0) ReadSystem();
                 // Just switched on: read now, then once a minute
                 if (tickN % 60 == 1 || (disks.Length == 0 && isle.WantsDisk)) ReadDisk();
@@ -662,6 +676,16 @@ namespace Tepi
                     more |= WidgetsMoving();
                 }
                 finally { pacer.Done(more); }
+            }
+
+            // Reliable edge detection using real cursor coordinates (fixes missed OnMouseMove on hidden strip)
+            bool CursorAtDockEdge()
+            {
+                var pt = Cursor.Position;
+                const int pad = 6;
+                if (Pos == "left") return pt.X >= mon.Left && pt.X <= mon.Left + pad && pt.Y >= mon.Top && pt.Y < mon.Bottom;
+                if (Pos == "right") return pt.X >= mon.Right - pad && pt.X <= mon.Right && pt.Y >= mon.Top && pt.Y < mon.Bottom;
+                return pt.Y >= mon.Bottom - pad && pt.Y <= mon.Bottom && pt.X >= mon.Left && pt.X < mon.Right;
             }
 
             // Auto-hide: the edge brings it back

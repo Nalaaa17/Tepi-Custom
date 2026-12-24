@@ -113,7 +113,7 @@ namespace Tepi
             }
         }
 
-        float MusicHeight() { return mediaInfo.Present && mediaInfo.Title.Length > 0 ? 344 : 214; }
+        float MusicHeight() { return mediaInfo.Present && mediaInfo.Title.Length > 0 ? (MultiAudioVisible() ? 418 : 368) : 214; }
 
         float AgentsHeight()
         {

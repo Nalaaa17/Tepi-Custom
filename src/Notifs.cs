@@ -30,12 +30,14 @@ namespace Tepi
     {
         // Short names (4 or less) match whole words
         static readonly string[] ChatApps = { "discord", "instagram", "line", "messenger", "outlook", "phone link", "signal", "slack", "teams",
-                                              "telegram", "thunderbird", "whatsapp", "windowscommunicationsapps", "yourphone", "zoom" };
-        static readonly string[] Browsers = { "brave", "chrome", "firefox", "msedge", "opera", "vivaldi" };
+                                              "telegram", "thunderbird", "whatsapp", "windowscommunicationsapps", "yourphone", "zoom", "zen" };
+        static readonly string[] Browsers = { "brave", "chrome", "firefox", "msedge", "opera", "vivaldi", "zen", "arc", "waterfox", "librewolf", "thorium" };
         // Web apps that toast through a browser
-        static readonly string[] ChatSites = { "discord", "instagram", "mail.google", "messenger", "outlook", "slack", "telegram", "whatsapp" };
+        static readonly string[] ChatSites = { "discord", "instagram", "mail.google", "gmail", "messenger", "outlook", "slack", "telegram", "whatsapp",
+                                               "youtube", "github", "twitter", "x.com", "reddit", "linkedin", "notion", "figma", "teams" };
         static readonly char[] WordBreaks = { ' ', '.', '_', '!', '-', '\\', '/' };
         static readonly Dictionary<string, Bitmap> logoByApp = new Dictionary<string, Bitmap>();
+        public static volatile bool CaptureAll = true;
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Notifications");
 
         public static UserNotificationListenerAccessStatus Access() { return UserNotificationListener.Current.GetAccessStatus(); }
@@ -71,8 +73,8 @@ namespace Tepi
             var lines = TextOf(n);
             if (lines.Count > 0) item.Title = lines[0];
             if (lines.Count > 1) item.Body = string.Join(" · ", lines.ToArray(), 1, lines.Count - 1);
-            item.Chat = IsChat(item.AppId + " " + item.AppName, string.Join(" ", lines));
-            item.Logo = LogoFor(item.AppId, n.AppInfo);
+            item.Chat = CaptureAll || IsChat(item.AppId + " " + item.AppName, string.Join(" ", lines));
+            item.Logo = LogoFor(item.AppId, item.AppName, n.AppInfo);
             return item;
         }
 
@@ -147,30 +149,35 @@ namespace Tepi
             return false;
         }
 
-        // Windows logo, else Dock icon; cached
-        static Bitmap LogoFor(string appId, AppInfo info)
+        // Windows logo, Dock icon, .exe icon, then crisp vector brand logo
+        static Bitmap LogoFor(string appId, string appName, AppInfo info)
         {
+            string key = appId.Length > 0 ? appId : appName;
             Bitmap logo;
             lock (logoByApp)
-                if (logoByApp.TryGetValue(appId, out logo)) return logo;
-            logo = StoreLogo(info) ?? ShellLogo(appId);
-            lock (logoByApp)
+                if (logoByApp.TryGetValue(key, out logo) && logo != null) return logo;
+            logo = StoreLogo(info) ?? ShellLogo(appId) ?? AppLogos.Get(appId, appName);
+            if (logo != null)
             {
-                if (logoByApp.Count >= 64) logoByApp.Clear();
-                logoByApp[appId] = logo;
+                lock (logoByApp)
+                {
+                    if (logoByApp.Count >= 64) logoByApp.Clear();
+                    logoByApp[key] = logo;
+                }
             }
             return logo;
         }
 
         static Bitmap StoreLogo(AppInfo info)
         {
+            if (info == null) return null;
             try
             {
-                var bytes = WinRt.ReadAll(info.DisplayInfo.GetLogo(new Windows.Foundation.Size(64, 64)), 2 * 1024 * 1024 - 1);
+                var bytes = WinRt.ReadAll(info.DisplayInfo.GetLogo(new Windows.Foundation.Size(96, 96)), 2 * 1024 * 1024 - 1);
                 if (bytes == null) return null;
                 using (var ms = new MemoryStream(bytes))
                 using (var img = Image.FromStream(ms))
-                    return Ink.Square(img, 48);
+                    return Ink.Square(img, 96);
             }
             catch (Exception) { return null; }
         }
@@ -180,8 +187,8 @@ namespace Tepi
             if (appId.Length == 0) return null;
             try
             {
-                using (var icon = ShellApp.Icon(ShellApp.AppsFolderOf(appId), 64))
-                    return icon != null ? Ink.Square(icon, 48) : null;
+                using (var icon = ShellApp.Icon(ShellApp.AppsFolderOf(appId), 96))
+                    return icon != null ? Ink.Square(icon, 96) : null;
             }
             catch (Exception) { return null; }
         }

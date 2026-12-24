@@ -112,7 +112,7 @@ namespace Tepi
                     double ms = RefreshMs();
                     if (ms > 1 && ms < 100) { Period = refresh = ms; safe = 2 + ms / 2; }
                 }
-                full = cost < Period * (full ? 0.5 : 0.4);
+                full = cost < Period * (full ? 0.80 : 0.65);
                 return full ? 1 : Whole(Period);
             }
 

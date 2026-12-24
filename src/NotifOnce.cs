@@ -118,7 +118,7 @@ namespace Tepi
         }
 
         // auto: Tepi pops only where Windows won't
-        string BannerMode { get { return settings.Get("notif.banner", "auto"); } }
+        string BannerMode { get { return settings.Get("notif.banner", "tepi"); } }
 
         // Read-only; Settings › Notifications writes these
         public static bool WindowsBanner(string appId)

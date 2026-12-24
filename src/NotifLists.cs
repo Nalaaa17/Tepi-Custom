@@ -21,6 +21,7 @@ namespace Tepi
 
         void ApplyNotifLists()
         {
+            NotifSource.CaptureAll = settings.GetBool("notif.all", true);
             NotifSource.ExtraApps = CommaList(settings.Get("notif.apps", ""));
             notifVip = CommaList(settings.Get("notif.vip", ""));
         }

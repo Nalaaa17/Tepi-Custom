@@ -208,7 +208,7 @@ namespace Tepi
 
         bool MediaVisible()
         {
-            return mediaInfo.Present && mediaInfo.Title.Length > 0 && (mediaInfo.Playing || (DateTime.UtcNow - pauseStartUtc).TotalSeconds < 90);
+            return mediaInfo.Present && mediaInfo.Title.Length > 0 && mediaInfo.Playing;
         }
 
         bool VisualizerVisible()
@@ -448,7 +448,7 @@ namespace Tepi
             // A call rings longer and passes quiet hours
             var call = pops.Find(IsCall);
             bool urgent = vip != null || call != null;
-            var t = ShowToast(View.Notif, call != null ? 25 : 5.5, urgent ? 3 : 2, true);
+            var t = ShowToast(View.Notif, call != null ? 25 : 4.8, urgent ? 3 : 2, true);
             if (t == null) return;
             notifBurst = stacked + pops.Count;
             t.Data = call ?? vip ?? pops[0];

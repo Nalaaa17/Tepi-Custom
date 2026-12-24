@@ -600,8 +600,9 @@ namespace Tepi
                     {
                         sg.Clear(Color.Transparent);
                         sg.SmoothingMode = SmoothingMode.AntiAlias;
-                        sg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
-                        sg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        sg.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                        sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        sg.CompositingQuality = CompositingQuality.HighQuality;
                         sg.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         // The span lands exactly on (pad, pad)
                         sg.TranslateTransform(pad - span.X * scale, pad - span.Y * scale);
@@ -787,7 +788,7 @@ namespace Tepi
                         int gl = GroupIndex(s.Id);
                         if (gl >= 0) { var gs = isle.DockGroups(); return gl < gs.Count ? gs[gl].Name + " · " + gs[gl].Items.Count : ""; }
                         if (StackIndex(s.Id) >= 0) return StackTileLabel(s.Id);
-                        return s.Id == "start" ? "Start" : s.Id == "search" ? Lang.T("Cari") : s.Id == "shelf" ? Lang.T("Rak") : s.Id == "downloads" || s.Id == "trash" ? StackLabel(s.Id) : Lang.T("Semua jendela");
+                        return s.Id == "start" ? "Windows" : s.Id == "search" ? Lang.T("Cari") : s.Id == "shelf" ? Lang.T("Rak") : s.Id == "downloads" || s.Id == "trash" ? StackLabel(s.Id) : Lang.T("Semua jendela");
                     }
                 // Disk: free space only on hover
                 if (id == "w_disk" && disks.Length > 0)

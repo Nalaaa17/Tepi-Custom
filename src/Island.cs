@@ -356,6 +356,8 @@ namespace Tepi
             // Bar first: its strip of screen goes back before the dock's
             if (topBar != null) { topBar.Shutdown(); topBar = null; }
             if (dockWin != null) { dockWin.Shutdown(); dockWin = null; }
+            DisposeDockMirrors();
+            DisposeMirrors();
             CleanShots(true);
             EndCapture();
             CloseMirror();
@@ -481,11 +483,11 @@ namespace Tepi
 
         IntPtr monitorHandle;
 
-        // Monitor picked in the tray, else the primary
+        // Monitor picked in the tray, else the primary ("all" hosts controller on primary)
         IntPtr ChosenMonitor()
         {
             string want = settings.Get("monitor", "");
-            if (want.Length > 0)
+            if (want.Length > 0 && want != MonitorAll)
                 foreach (var s in Screen.AllScreens)
                     if (s.DeviceName == want)
                         return Native.MonitorFromPoint(new Native.POINT(s.Bounds.Left + s.Bounds.Width / 2, s.Bounds.Top + s.Bounds.Height / 2), 2);
@@ -497,6 +499,8 @@ namespace Tepi
             settings.Set("monitor", device);
             settings.Save();
             UpdateMonitor();
+            RefreshMirrors();
+            RefreshDockMirrors();
             if (dockWin != null) dockWin.Changed();
             CheckFullscreen();
             Kick();
@@ -505,6 +509,8 @@ namespace Tepi
         void OnDisplayChanged()
         {
             UpdateMonitor();
+            RefreshMirrors();
+            RefreshDockMirrors();
             if (reservedPx > 0) { reservedPx = -1; ApplyReserve(); }
             if (dockWin != null) dockWin.Changed();
             ApplyCorners();
@@ -520,12 +526,13 @@ namespace Tepi
             // TEPI_SCALE overrides, for test captures
             float forced;
             if (float.TryParse(Environment.GetEnvironmentVariable("TEPI_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out forced) && forced > 0.5f) s = forced;
-            if (canvas != null && Math.Abs(s - scale) <= 0.001f) return;
+            if (canvas != null && Math.Abs(s - scale) <= 0.001f) { RefreshMirrors(); return; }
             scale = s;
             DropPane();
             // Island resting: canvas comes back when needed
             if (islandOff && g == null) return;
             CreateCanvas();
+            RefreshMirrors();
         }
 
         static Rectangle MonitorBounds(IntPtr mon)
@@ -592,13 +599,13 @@ namespace Tepi
             p.G = g;
         }
 
-        // Linear compositing keeps translucent greys
+        // High-quality HD compositing and crisp text on layered ARGB surfaces
         static void HighQuality(Graphics gr)
         {
-            gr.CompositingQuality = CompositingQuality.AssumeLinear;
+            gr.CompositingQuality = CompositingQuality.HighQuality;
             gr.PixelOffsetMode = PixelOffsetMode.HighQuality;
             gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            gr.TextRenderingHint = TextRenderingHint.AntiAlias;
+            gr.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             gr.SmoothingMode = SmoothingMode.AntiAlias;
         }
 
@@ -611,7 +618,9 @@ namespace Tepi
             var extent = new Native.SIZE(w, h);
             // AC_SRC_ALPHA: premultiplied pixels
             var mix = new Native.BLENDFUNCTION { AlphaFormat = 1, SourceConstantAlpha = (byte)(255 * Ease.Clamp01(opacity.Value)) };
-            return Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref extent, surface.Dc, ref from, 0, ref mix, Native.ULW_ALPHA);
+            bool ok = Native.UpdateLayeredWindow(Handle, IntPtr.Zero, ref at, ref extent, surface.Dc, ref from, 0, ref mix, Native.ULW_ALPHA);
+            if (ok && AllMonitorsOn) SyncMirrors(left, top, w, h);
+            return ok;
         }
 
         // Hidden once faded out; on top when back
@@ -626,17 +635,20 @@ namespace Tepi
                 else FocusHome.Leave(Handle, FocusHome.Last);
                 Native.ShowWindow(Handle, Native.SW_HIDE);
                 if (pane != null) pane.Show(false);
+                SyncMirrorsVisible(false);
                 return;
             }
             Native.ShowWindow(Handle, Native.SW_SHOWNOACTIVATE);
             KeepOnTop();
             if (pane != null) pane.Show(true);
+            SyncMirrorsVisible(true);
         }
 
         void KeepOnTop()
         {
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
             if (pane != null) pane.Restack();
+            KeepMirrorsOnTop();
         }
 
         // State
@@ -821,17 +833,17 @@ namespace Tepi
             fpsStart = t;
         }
 
-        // Raw springs follow motion.feel too
+        // Raw springs tuned for smooth, fluid Dynamic Island motion
         void Retune()
         {
-            Tune(sr, 300, 0.75f);
-            Tune(bubble, 170, 0.58f);
-            Tune(topGap, 380, 0.62f);
-            Tune(batteryFill, 90, 0.63f);
-            Tune(vinylOut, 110, 0.62f);
-            Tune(classSegX, 420, 0.83f);
-            Tune(shelfSegX, 420, 0.83f);
-            foreach (var s in switches.Values) Tune(s, 520, 0.66f);
+            Tune(sr, 320, 0.80f);
+            Tune(bubble, 210, 0.72f);
+            Tune(topGap, 400, 0.78f);
+            Tune(batteryFill, 100, 0.72f);
+            Tune(vinylOut, 145, 0.78f);
+            Tune(classSegX, 440, 0.86f);
+            Tune(shelfSegX, 440, 0.86f);
+            foreach (var s in switches.Values) Tune(s, 520, 0.72f);
             if (dockWin != null) dockWin.Changed();
         }
 
@@ -897,11 +909,11 @@ namespace Tepi
             }
         }
 
-        // Live content paces; battery saver slows
+        // Live content paces at ~60 fps; battery saver slows gently
         int AmbientMs()
         {
-            int ms = 50;
-            if (VisualizerVisible() || current == View.Lyric || PrompterRunning() || (current == View.Panel && page == PageMusic && mediaInfo.Playing)) ms = 40;
+            int ms = 33;
+            if (VisualizerVisible() || current == View.Lyric || PrompterRunning() || (current == View.Panel && page == PageMusic && mediaInfo.Playing)) ms = 16;
             else if (current == View.Media && mediaInfo.Playing && !settings.GetBool("visualizer", true)) ms = 250;
             Native.SYSTEM_POWER_STATUS ps;
             if (Native.GetSystemPowerStatus(out ps) && ps.SystemStatusFlag == 1) ms = ms * 3 / 2;
@@ -1119,14 +1131,14 @@ namespace Tepi
 
             t0 = Prof.T();
             g.Flush(FlushIntention.Sync);
-            Cadence.Land();
-            Present(frameLeft, frameTop, pxW, pxH);
-            Prof.Add("present", t0);
-            dumpAt = new Rectangle(frameLeft, frameTop, pxW, pxH);
             lastShellPx = Rectangle.Round(new RectangleF(shell.X * scale, shell.Y * scale, shell.Width * scale, shell.Height * scale));
             lastRadius = R;
             lastLeft = frameLeft;
             lastTop = frameTop;
+            Cadence.Land();
+            Present(frameLeft, frameTop, pxW, pxH);
+            Prof.Add("present", t0);
+            dumpAt = new Rectangle(frameLeft, frameTop, pxW, pxH);
             if (stage != null) StageDrawn();
             if (paneFrame) GlassHost.Push();
         }

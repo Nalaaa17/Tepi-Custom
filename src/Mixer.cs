@@ -54,6 +54,7 @@ namespace Tepi
         public string Name = "";
         public float Level;
         public bool Muted;
+        public bool Playing;
     }
 
     // Per-app volume, default output only
@@ -98,7 +99,12 @@ namespace Tepi
                         float level; bool mute;
                         vol.GetMasterVolume(out level);
                         vol.GetMute(out mute);
-                        apps.Add(new AppVolume { Name = name, Level = level, Muted = mute });
+                        apps.Add(new AppVolume { Name = name, Level = level, Muted = mute, Playing = state == 1 });
+                    }
+                    else if (state == 1)
+                    {
+                        for (int ai = 0; ai < apps.Count; ai++)
+                            if (apps[ai].Name == name) { apps[ai].Playing = true; break; }
                     }
                     refs.Add(vol);
                 }
@@ -277,14 +283,17 @@ namespace Tepi
                 mixSets.Add(f => { a.Level = f; a.Muted = false; volume.SetApp(a.Name, f, false); Kick(); });
                 mixMutes.Add(delegate { a.Muted = !a.Muted; volume.SetApp(a.Name, a.Level, a.Muted); Kick(); });
             }
-            if (expanded && page == PageControl) Kick();
+            if ((expanded && (page == PageControl || page == PageMusic)) || mediaInfo.Playing) Kick();
         }
 
-        // Live while the sound list is open
+        // Keep WASAPI sessions fresh while music plays (for VN detection) and while music/sound page is open
         void TickApps()
         {
-            if (!devicesOpen || !expanded || page != PageControl) return;
-            if (Environment.TickCount - appsAskedTick < 2000) return;
+            bool musicOpen = expanded && page == PageMusic;
+            bool controlOpen = expanded && page == PageControl && devicesOpen;
+            if (!musicOpen && !controlOpen && !mediaInfo.Playing) return;
+            int waitMs = musicOpen ? 1000 : 2000;
+            if (Environment.TickCount - appsAskedTick < waitMs) return;
             appsAskedTick = Environment.TickCount;
             volume.RefreshApps();
         }

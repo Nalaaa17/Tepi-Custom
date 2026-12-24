@@ -8,7 +8,7 @@ namespace Tepi
     // Overview: the user's cards, live ones first
     partial class Island
     {
-        const float HomeCardH = 92, HomeMusicH = 76, HomeGap = 10;
+        const float HomeCardH = 92, HomeMusicH = 92, HomeGap = 10;
 
         class Sender
         {
@@ -403,12 +403,12 @@ namespace Tepi
         void DrawHomeMusic(RectangleF r, DateTime now)
         {
             CardBase(r, "homeMusic", HomeCard.Media, delegate { SetPage(PageMusic, false); });
-            DrawCover(new RectangleF(r.X + 12, r.Y + 12, 52, 52), 12);
-            float tx = r.X + 76, bx = r.Right - 110.6f, right = bx - 16;
-            p.Text(mediaInfo.Title, Ink.Semi(14f), p.T.Text, tx, r.Y + 28, right - tx, StringAlignment.Near);
-            p.Text(mediaInfo.Artist.Length > 0 ? mediaInfo.Artist : mediaInfo.App, Ink.Text(12f), p.T.Sub, tx, r.Y + 48, right - tx, StringAlignment.Near);
+            DrawCover(new RectangleF(r.X + 14, r.Y + 14, 64, 64), 14);
+            float tx = r.X + 92, bx = r.Right - 110.6f, right = bx - 16;
+            p.Text(mediaInfo.Title, Ink.Semi(14f), p.T.Text, tx, r.Y + 32, right - tx, StringAlignment.Near);
+            p.Text(mediaInfo.Artist.Length > 0 ? mediaInfo.Artist : mediaInfo.App, Ink.Text(12f), p.T.Sub, tx, r.Y + 53, right - tx, StringAlignment.Near);
             // Transport on the right
-            float cy = r.Y + 38;
+            float cy = r.Y + 46;
             var prev = new RectangleF(bx, cy - 15, 30, 30);
             var play = new RectangleF(bx + 36, cy - 18, 36, 36);
             var next = new RectangleF(bx + 78, cy - 15, 30, 30);
@@ -421,7 +421,7 @@ namespace Tepi
             // Thin progress along the bottom
             if (mediaInfo.DurationMs > 0)
             {
-                var track = new RectangleF(tx, r.Bottom - 15, r.Right - 12 - tx, 3);
+                var track = new RectangleF(tx, r.Bottom - 16, r.Right - 14 - tx, 3);
                 LiveRect(track, ProgressFps(track.Width), t =>
                 {
                     float f = Ease.Clamp01((float)(mediaInfo.Position(t) / mediaInfo.DurationMs));

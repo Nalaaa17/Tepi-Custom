@@ -71,7 +71,7 @@ namespace Tepi
             // Slack: grid-fit text runs slightly wider
             float a = Math.Min(160, p.Measure(f.Project, Ink.Semi(13f))), b = Math.Min(230, p.Measure(f.Line, f.Step ? Ink.Text(12f) : Ink.Mono(12f)) + 2);
             float c = f.Count.Length > 0 ? p.Measure(f.Count, Ink.Semi(11.5f)) + 10 : 0;
-            float k = Math.Min(90, p.Measure(f.Kind, Ink.Small(11f))) + 8;
+            float k = Math.Min(90, p.Measure(f.Kind, Ink.Small(11f))) + 28;
             return Clamp(RingText + a + 10 + k + b + c + PillEnd + (f.More > 0 ? 26 : 0), 180, 520);
         }
 
@@ -120,7 +120,9 @@ namespace Tepi
             var semi = Ink.Semi(13f);
             p.Text(f.Project, semi, p.T.Text, x, cy, 160, StringAlignment.Near);
             x += Math.Min(160, p.Measure(f.Project, semi)) + 8;
-            // Which agent is busy
+            // Which agent is busy (logo + name)
+            var logo = AppLogos.ForAgent(f.Kind);
+            if (logo != null) { p.Image(logo, new RectangleF(x, cy - 9, 18, 18), 4.5f); x += 22; }
             p.Text(f.Kind, Ink.Small(11f), p.T.Sub, x, cy, 90, StringAlignment.Near);
             x += Math.Min(90, p.Measure(f.Kind, Ink.Small(11f))) + 10;
             if (f.More > 0) { TextEnd("+" + f.More, Ink.Small(11.5f), p.T.Sub, right, cy, 2000); right -= 26; }

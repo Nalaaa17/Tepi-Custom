@@ -24,7 +24,7 @@ namespace Tepi
         // 0 off, 1 track, 2 list
         public int Repeat;
         public string Title = "", Artist = "", App = "", Key = "", AppId = "";
-        // Every player with a session: id, name
+        // Every player with a session: id, name, "1" if playing else "0"
         public string[][] Sources = new string[0][];
         public double PositionMs, DurationMs;
         public DateTime PositionAtUtc;
@@ -84,6 +84,30 @@ namespace Tepi
         {
             preferred = id;
             wake.Set();
+        }
+
+        // Toggle play/pause on one specific SMTC session by AUMID
+        public void TogglePlayFor(string appId)
+        {
+            if (string.IsNullOrEmpty(appId)) { TogglePlay(); return; }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    if (hub == null) return;
+                    foreach (var s in hub.GetSessions())
+                    {
+                        if ((s.SourceAppUserModelId ?? "") == appId)
+                        {
+                            var op = s.TryTogglePlayPauseAsync();
+                            if (op != null) WinRt.Settle(op, 1500);
+                            break;
+                        }
+                    }
+                }
+                catch (Exception ex) { Log.Write("media toggle for: " + ex.Message); }
+                wake.Set();
+            });
         }
 
         // Fire and forget; session events report back
@@ -175,7 +199,7 @@ namespace Tepi
                     Watch(s, id);
                     if (audible == null && Audible(s)) audible = s;
                     if (want != null && want == id) wanted = s;
-                    seen.Add(new[] { id, AppName(id) });
+                    seen.Add(new[] { id, AppName(id), Audible(s) ? "1" : "0" });
                 }
             }
             catch (Exception) { }
@@ -325,7 +349,7 @@ namespace Tepi
                 if (bytes == null) return null;
                 using (var ms = new MemoryStream(bytes))
                 using (var img = Image.FromStream(ms))
-                    return Ink.Grayscale(img, 160);
+                    return Ink.Grayscale(img, 360);
             }
             catch (Exception ex)
             {
@@ -340,10 +364,23 @@ namespace Tepi
             bool sameShape = before.Key == after.Key && before.Playing == after.Playing && before.CanSeek == after.CanSeek
                 && before.Shuffle == after.Shuffle && before.Repeat == after.Repeat && before.CanShuffle == after.CanShuffle
                 && before.CanRepeat == after.CanRepeat && ReferenceEquals(before.Cover, after.Cover)
-                && !(Math.Abs(before.DurationMs - after.DurationMs) > 1) && before.Sources.Length == after.Sources.Length;
+                && !(Math.Abs(before.DurationMs - after.DurationMs) > 1) && before.Sources.Length == after.Sources.Length
+                && SameSources(before.Sources, after.Sources);
             if (!sameShape) return true;
             var t = DateTime.UtcNow;
             return !(Math.Abs(before.Position(t) - after.Position(t)) < 1000);
+        }
+
+        static bool SameSources(string[][] a, string[][] b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i].Length != b[i].Length) return false;
+                for (int j = 0; j < a[i].Length; j++)
+                    if (a[i][j] != b[i][j]) return false;
+            }
+            return true;
         }
 
         void Raise(MediaInfo info)
